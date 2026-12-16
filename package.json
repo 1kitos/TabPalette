@@ -963,6 +963,35 @@
             "markdownDescription": "%setting.keyboard.changeKeys%"
           }
         }
+      },
+      {
+        "id": "tabPalette.autoGrouping",
+        "title": "TabPalette - Auto Grouping",
+        "order": 4,
+        "properties": {
+          "tabPalette.folderRules": {
+            "type": "array",
+            "default": [],
+            "description": "Automatically group tabs based on their folder path.",
+            "items": {
+              "type": "object",
+              "required": [
+                "folder",
+                "group"
+              ],
+              "properties": {
+                "folder": {
+                  "type": "string",
+                  "description": "Folder path to match."
+                },
+                "group": {
+                  "type": "string",
+                  "description": "Target tab group name."
+                }
+              }
+            }
+          }
+        }
       }
     ],
     "submenus": [

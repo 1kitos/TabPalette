@@ -82,5 +82,61 @@ export function activate(context: vscode.ExtensionContext): TabGroupsApi {
     onDisabled: stopBridge,
   });
 
+
+  // Automatically group newly opened tabs by folder rules.
+  context.subscriptions.push(
+    vscode.window.tabGroups.onDidChangeTabs(async (event) => {
+      const rules = vscode.workspace
+        .getConfiguration("tabPalette")
+        .get<Array<{ folder: string; group: string }>>("folderRules", []);
+
+      if (rules.length === 0) {
+        return;
+      }
+
+      for (const tab of event.opened) {
+        if (!(tab.input instanceof vscode.TabInputText)) {
+          continue;
+        }
+
+        const uri = tab.input.uri;
+        const filePath = vscode.workspace.asRelativePath(uri);
+
+        const rule = rules.find(r =>
+          filePath === r.folder ||
+          filePath.startsWith(r.folder.replace(/\/$/, "") + "/")
+        );
+
+        if (!rule) {
+          continue;
+        }
+
+        const uriString = uri.toString();
+
+        // Do not interfere with existing manual groups.
+        if (store.groupOf(uriString)) {
+          continue;
+        }
+
+        let group = store.all().find(g =>
+          g.name === rule.group && !g.closed
+        );
+
+        if (!group) {
+          group = store.create(
+            rule.group,
+            store.nextColor(),
+            [uriString]
+          );
+        } else {
+          store.addUris(group.id, [uriString]);
+        }
+
+        await layout.unpin([uriString]);
+        await layout.placeInGroup([uriString]);
+      }
+    })
+  );
+
   return { store, settings, layout, sidebar, startBridge };
 }
