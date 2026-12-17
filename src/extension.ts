@@ -12,6 +12,7 @@ import { registerFileSync } from './fileSync';
 import { SIDEBAR_VIEW_ID, SidebarProvider } from './sidebar';
 import { registerSidebarTabCommands } from './sidebarTabCommands';
 import { CloseGuard } from './tabs';
+import { isGroupColor } from './model';
 
 /** Returned from activate() so the integration tests can reach the extension's state. */
 export interface TabGroupsApi {
@@ -88,7 +89,12 @@ export function activate(context: vscode.ExtensionContext): TabGroupsApi {
     vscode.window.tabGroups.onDidChangeTabs(async (event) => {
       const rules = vscode.workspace
         .getConfiguration("tabPalette")
-        .get<Array<{ folder: string; group: string }>>("folderRules", []);
+        .get<Array<{
+          folder: string;
+          group: string;
+          color?: string;
+        }>>("folderRules", []);
+
 
       if (rules.length === 0) {
         return;
@@ -118,6 +124,10 @@ export function activate(context: vscode.ExtensionContext): TabGroupsApi {
           continue;
         }
 
+        const color = isGroupColor(rule.color)
+          ? rule.color
+          : store.nextColor();
+
         let group = store.all().find(g =>
           g.name === rule.group && !g.closed
         );
@@ -125,10 +135,11 @@ export function activate(context: vscode.ExtensionContext): TabGroupsApi {
         if (!group) {
           group = store.create(
             rule.group,
-            store.nextColor(),
+            color,
             [uriString]
           );
         } else {
+          store.setColor(group.id, color);
           store.addUris(group.id, [uriString]);
         }
 
