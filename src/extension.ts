@@ -4,6 +4,7 @@ import { registerCommands } from './commands';
 import { registerContextKeys } from './contextKeys';
 import { Layout } from './layout';
 import { MembershipTracker } from './membership';
+import { isGroupColor } from './model';
 import { registerPatchCommands } from './patchCommands';
 import { SettingsWatcher } from './settings';
 import { ShortcutWatcher } from './shortcuts';
@@ -81,6 +82,67 @@ export function activate(context: vscode.ExtensionContext): TabGroupsApi {
     },
     onDisabled: stopBridge,
   });
+
+  // Automatically group newly opened tabs by folder rules.
+  type FolderRule = { folder: string; group: string; color?: string };
+  const readRules = () => vscode.workspace.getConfiguration('tabPalette').get<FolderRule[]>('folderRules', []);
+  let previousRules = readRules();
+
+  context.subscriptions.push(
+    // Changing a rule updates the group that already exists.
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration('tabPalette.folderRules')) {
+        return;
+      }
+      const rules = readRules();
+      for (const rule of rules) {
+        const old =
+          previousRules.find((r : FolderRule) => r.folder === rule.folder) ?? previousRules.find((r : FolderRule) => r.group === rule.group);
+        const group = store.all().find((g) => g.name === (old?.group ?? rule.group));
+        if (!group) {
+          continue;
+        }
+        store.rename(group.id, rule.group);
+        if (isGroupColor(rule.color)) {
+          store.setColor(group.id, rule.color);
+        }
+      }
+      previousRules = rules;
+    }),
+
+    vscode.window.tabGroups.onDidChangeTabs(async (event) => {
+      const rules = readRules();
+
+      for (const tab of event.opened) {
+        if (!(tab.input instanceof vscode.TabInputText)) {
+          continue;
+        }
+
+        const uri = tab.input.uri;
+        const filePath = vscode.workspace.asRelativePath(uri);
+        const rule = rules.find(
+          (r) => filePath === r.folder || filePath.startsWith(r.folder.replace(/\/$/, '') + '/'),
+        );
+        const uriString = uri.toString();
+
+        // Do not interfere with existing manual groups.
+        if (!rule || store.groupOf(uriString)) {
+          continue;
+        }
+
+        const group = store.all().find((g) => g.name === rule.group && !g.closed);
+        if (group) {
+          store.addUris(group.id, [uriString]);
+        } else {
+          const color = isGroupColor(rule.color) ? rule.color : store.nextColor();
+          store.create(rule.group, color, [uriString]);
+        }
+
+        await layout.unpin([uriString]);
+        await layout.placeInGroup([uriString]);
+      }
+    }),
+  );
 
   return { store, settings, layout, sidebar, startBridge };
 }
